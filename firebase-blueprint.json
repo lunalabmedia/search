@@ -1,0 +1,176 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Unified MyLuLab user profile and plan entitlement record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "accountEmail": { "type": "string", "format": "email", "maxLength": 320 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "handle": { "type": "string", "maxLength": 64 },
+        "avatarUrl": { "type": "string", "maxLength": 1000 },
+        "theme": { "type": "string", "enum": ["light", "dark", "system"] },
+        "subscriptionPlan": { "type": "string", "enum": ["free", "plus", "studio", "family"] },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "plusGrantedByAdmin": { "type": "boolean" },
+        "canSwitchToPlus": { "type": "boolean" },
+        "accessCardUsed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "accountEmail", "theme", "subscriptionPlan", "approvalStatus"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "User privacy controls shared across MyLuLab services.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "searchHistorySync": { "type": "boolean" },
+        "crossServiceRecs": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId"]
+    },
+    "ServiceConnection": {
+      "title": "ServiceConnection",
+      "description": "Per-service enablement and sync metadata under MyLuLab Connected Services.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serviceKey": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "enabled": { "type": "boolean" },
+        "syncData": { "type": "boolean" },
+        "notifications": { "type": "boolean" },
+        "lastUsedLabel": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "serviceKey", "enabled", "syncData"]
+    },
+    "SearchSettings": {
+      "title": "SearchSettings",
+      "description": "Luna Lab Search user preferences stored at users/{uid}/settings/search.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "safeSearch": { "type": "string", "enum": ["strict", "moderate", "off"] },
+        "defaultMode": { "type": "string", "enum": ["web", "ai"] },
+        "region": { "type": "string", "enum": ["global", "us", "ca", "gb", "eu", "jp", "au"] },
+        "themeOverride": { "type": "string", "enum": ["sync", "light", "dark", "system"] },
+        "betaCompactLayout": { "type": "boolean" },
+        "betaInstantPreviews": { "type": "boolean" },
+        "betaDeepArchive": { "type": "boolean" },
+        "activeFamilyMember": { "type": "string", "maxLength": 64 },
+        "familyMembers": { "type": "array", "description": "Up to 5 family member labels." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "safeSearch", "defaultMode", "region", "themeOverride", "updatedAt"]
+    },
+    "SearchHistoryEntry": {
+      "title": "SearchHistoryEntry",
+      "description": "Individual search history entry synced only when privacy toggles allow.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "query": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "mode": { "type": "string", "enum": ["web", "ai"] },
+        "memberLabel": { "type": "string", "maxLength": 64 },
+        "region": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "query", "mode", "createdAt"]
+    },
+    "SavedAnswer": {
+      "title": "SavedAnswer",
+      "description": "Pinned search result or AI answer saved in a user collection.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "query": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "mode": { "type": "string", "enum": ["web", "ai"] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 8000 },
+        "collection": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "sourceUrl": { "type": "string", "maxLength": 1000 },
+        "sourceDomain": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "query", "mode", "summary", "collection", "createdAt"]
+    },
+    "LegacyAccount": {
+      "title": "LegacyAccount",
+      "description": "Read-only legacy madebyG / GNet account linked to a MyLuLab user.",
+      "type": "object",
+      "properties": {
+        "linkedUid": { "type": "string", "maxLength": 128 },
+        "legacyPlan": { "type": "string", "maxLength": 80 },
+        "gpassTier": { "type": "string", "enum": ["tier1", "tier2", "tier3", "tier4", "none"] },
+        "migrationStatus": { "type": "string", "enum": ["needs-update", "migrated", "active"] },
+        "services": { "type": "array" }
+      },
+      "required": ["linkedUid"]
+    },
+    "MusicGenericEntry": {
+      "title": "MusicGenericEntry",
+      "description": "Existing Luna Lab Music history or pinned record preserved during rule merge.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Unified MyLuLab user profiles."
+    },
+    "/users/{uid}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Private MyLuLab privacy toggles."
+    },
+    "/users/{uid}/private/musicAuth": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Existing Luna Lab Music private auth configuration."
+    },
+    "/users/{uid}/services/search": {
+      "schema": { "$ref": "#/entities/ServiceConnection" },
+      "description": "MyLuLab connected service record for Luna Lab Search."
+    },
+    "/users/{uid}/services/music": {
+      "schema": { "$ref": "#/entities/ServiceConnection" },
+      "description": "Existing MyLuLab connected service record for Luna Lab Music."
+    },
+    "/users/{uid}/settings/player": {
+      "schema": { "$ref": "#/entities/MusicGenericEntry" },
+      "description": "Existing Luna Lab Music player preferences."
+    },
+    "/users/{uid}/settings/search": {
+      "schema": { "$ref": "#/entities/SearchSettings" },
+      "description": "Luna Lab Search settings document (docId == 'search' only)."
+    },
+    "/users/{uid}/history/{entryId}": {
+      "schema": { "$ref": "#/entities/MusicGenericEntry" },
+      "description": "Existing Luna Lab Music listening history."
+    },
+    "/users/{uid}/pinned/{pinId}": {
+      "schema": { "$ref": "#/entities/MusicGenericEntry" },
+      "description": "Existing Luna Lab Music pinned items."
+    },
+    "/users/{uid}/searchHistory/{entryId}": {
+      "schema": { "$ref": "#/entities/SearchHistoryEntry" },
+      "description": "Luna Lab Search query history (gated by searchHistorySync and syncData)."
+    },
+    "/users/{uid}/savedAnswers/{answerId}": {
+      "schema": { "$ref": "#/entities/SavedAnswer" },
+      "description": "Pinned web results and AI answers saved in collections."
+    },
+    "/legacyAccounts/{legacyId}": {
+      "schema": { "$ref": "#/entities/LegacyAccount" },
+      "description": "Read-only legacy madebyG / GNet accounts linked by linkedUid."
+    }
+  }
+}

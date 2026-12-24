@@ -1,0 +1,85 @@
+Please build/update **Luna Lab Search** so it integrates seamlessly with our unified **MyLuLab** Firebase project, enforces per-plan perks, uses the attached Luna Lab Media logo, and deploys cleanly to **GitHub Pages on Node.js 24**.
+
+### 1. Unified Firebase & MyLuLab Integration
+- **Project ID:** `gen-lang-client-0038247229`
+- **Firestore Database ID:** `ai-studio-8830e248-3bdd-44a8-8826-bafd78f2a489` (always pass this explicitly to `getFirestore(app, dbId)`; never use `(default)`)
+- **Admin email:** `higarretthere@gmail.com` (always require `request.auth.token.email_verified == true` in rules/checks)
+- **Auth:** Support both **Google Sign-In** (`signInWithPopup`) and **Email/Password Sign-In**.
+- **Do NOT overwrite existing MyLuLab / Luna Lab Music Firestore rules.** Merge any new rules additively while keeping all existing collections intact:
+  - `users/{uid}` (fields: `ownerId`, `accountEmail`, `displayName`, `handle`, `avatarUrl`, `theme`, `subscriptionPlan` (`'free' | 'plus' | 'studio' | 'family'`), `approvalStatus` (`'pending' | 'approved' | 'rejected'`), `plusGrantedByAdmin`, `canSwitchToPlus`, `accessCardUsed`)
+  - `users/{uid}/private/info` (respect `searchHistorySync` and `crossServiceRecs` privacy toggles)
+  - `users/{uid}/services/search` (fields: `ownerId`, `serviceKey: 'search'`, `enabled`, `syncData`, `notifications`, `lastUsedLabel`, `createdAt`, `updatedAt`)
+  - `legacyAccounts/{legacyId}` (read-only for linked owner where `linkedUid == request.auth.uid`, fields: `legacyPlan`, `gpassTier`, `migrationStatus`, `services`)
+  - Existing Luna Lab Music collections (`users/{uid}/private/musicAuth`, `users/{uid}/services/music`, `users/{uid}/settings/player`, `users/{uid}/history/{entryId}`, `users/{uid}/pinned/{pinId}`)
+- **New Search subcollections (merge cleanly with `parentUserExists(uid)` and server timestamps):**
+  - `users/{uid}/settings/search` (`docId == 'search'` only; owner `get/create/update/delete`, `list` denied) — safe search toggle, default mode (`web` vs `ai`), region, theme override, `updatedAt`
+  - `users/{uid}/searchHistory/{entryId}` (owner `get/list` where `ownerId == request.auth.uid`, `create/update/delete`) — query, mode, createdAt (only write when `users/{uid}/private/info.searchHistorySync == true` and `users/{uid}/services/search.syncData == true`)
+- **Account lifecycle & gating:**
+  - Keep new users gated when `approvalStatus` is `'pending'` or `'rejected'` (except verified admin `higarretthere@gmail.com`). Direct them to MyLuLab to complete approval or redeem an Access Card.
+  - If `users/{uid}/services/search.enabled === false`, show a clear paused state explaining they can re-enable Luna Lab Search in **MyLuLab → Connected services**.
+  - Always ensure `users/{uid}` exists before writing any subcollection documents.
+  - Sync light/dark/system theme from `users/{uid}.theme`.
+  - Keep the MyLuLab plan switch locked — do not let users self-upgrade to Plus/paid plans from Search unless `canSwitchToPlus == true` or `plusGrantedByAdmin == true`; link upgrade buttons to MyLuLab.
+
+### 2. Per-Plan Perks Matrix (Read from `users/{uid}.subscriptionPlan` & `plusGrantedByAdmin`)
+Treat `plusGrantedByAdmin === true` with `'free'` as effective `'plus'`. Enforce and clearly display these perks in Search UI:
+- **LuLab Core (`free` — Base Plan):**
+  - **Ad-free searches** (no sponsored results or tracking ads)
+  - Fast web search + SafeSearch controls
+  - Single MyLuLab sign-in & basic search history sync (respecting privacy toggle)
+  - *No AI Mode* (show a calm, non-pushy upgrade prompt linking to MyLuLab for Luna Lab Plus)
+- **Luna Lab Plus (`plus` — Tier 2):**
+  - Everything in **LuLab Core** (ad-free searches)
+  - **AI Mode** unlocked (AI-generated answers, summaries, follow-up questions)
+  - Cross-service search across connected Luna Lab apps (Drive, Mail, Music, Home, Portal — gated by `crossServiceRecs` / service `enabled` toggles)
+  - Saved/pinned answers & collections
+  - Higher search/AI daily limits
+- **LuLab Studio (`studio`):**
+  - Everything in **Luna Lab Plus (including AI Mode)**
+  - Advanced creator & workspace search filters / deep archive search
+  - Extended search history & export
+  - Early access to experimental search / AI tools
+- **LuLab Family (`family`):**
+  - Everything in **Luna Lab Plus (including AI Mode)** for up to 5 members
+  - Separate per-member search history, preferences, and SafeSearch controls
+- **Legacy madebyG / GNet awareness (`legacyAccounts`):**
+  - If the user has a `legacyAccounts` doc with `migrationStatus: 'needs-update'`, show a subtle banner asking them to update to Luna Lab Media (recommend **Luna Lab Plus** for `gnet-gpremium`).
+  - If they have `gpass-gpremium`, display their matching **GPass discount tier** (`tier1`: 5% off, `tier2`: 20% off, `tier3`: 45% off, `tier4`: 50% off madebyG or Luna Lab Media products).
+  - If they have `gnet-glabs`, grant access to experimental beta toggles in Search settings.
+
+### 3. Branding & Logo
+- I am attaching the **Luna Lab Media logo**. Use it as the **Luna Lab Search** brand mark (header, sign-in screen, loading screen) and as the browser **favicon** (`<link rel="icon" ...>`).
+- Place the logo inside a clean light-backed rounded container (`bg-white border border-slate-200/90 dark:border-slate-700 rounded-lg p-0.5`, `object-contain`) so the dark illustration stays sharp and visible in both light and dark modes.
+- Reference the logo with `${import.meta.env.BASE_URL}...` in React and `./...` in `index.html` (never a root-relative `/assets/...` path) so it works on GitHub Pages subpaths.
+- Never expose backend search engine or third-party vendor brand names in user-facing UI text unless required (keep branding focused on **Luna Lab Search** / **Luna Lab Media**).
+
+### 4. GitHub Pages & Node.js 24 Setup
+- **Node.js 24 everywhere:**
+  - Add `.nvmrc` containing `24`.
+  - In `package.json`, add `"engines": { "node": ">=24" }`.
+  - Upgrade `@types/node` to `24`.
+  - If using **Vite 8**, ensure `esbuild` is `^0.28.0` (not `^0.25.0`) so clean `npm install` on GitHub Actions does not fail with `ERESOLVE`.
+- **Vite subpath & SPA support (`vite.config.ts`):**
+  - Set `base: process.env.VITE_BASE_PATH || './'`.
+  - Use ES imports for any images in `src/assets/` (never root-relative `/src/assets/...`).
+  - On production builds, emit `dist/.nojekyll` and copy `dist/index.html` to `dist/404.html`.
+- **GitHub Actions workflow (`.github/workflows/deploy-pages.yml`):**
+  - Trigger on `push` to `main` and `workflow_dispatch`, with `permissions: { contents: read, pages: write, id-token: write }`.
+  - Use **Node 24–native** action versions only (no Node 20 deprecation warnings):
+    - `actions/checkout@v6`
+    - `actions/configure-pages@v6` (place right after Checkout so Pages misconfiguration fails fast)
+    - `actions/setup-node@v7` with `node-version: '24'` and `package-manager-cache: false`
+    - Install step: `if [ -f package-lock.json ]; then npm ci || npm install --no-audit --no-fund; else npm install --no-audit --no-fund; fi`
+    - Build step: `npm run build` with `VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH || './' }}` and `VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || '' }}`
+    - `actions/upload-pages-artifact@v5` (`path: dist`)
+    - `actions/deploy-pages@v5`
+- **Static hosting + optional backend proxy (for AI Mode / live search API keys):**
+  - Never put API keys (e.g., Gemini or search API keys) in client-side code or `VITE_*` variables.
+  - Support an optional `VITE_API_BASE_URL` env var for calling a separately hosted Express backend (`server.ts`) with `ALLOWED_ORIGINS` CORS allowlisting (including `https://<username>.github.io`).
+  - If `VITE_API_BASE_URL` is blank or unreachable on static GitHub Pages, fail gracefully with a clear notice for server-backed AI Mode/search endpoints instead of crashing on HTML 404 responses.
+
+### 5. Verification Before Finishing
+- Verify `npx --no-install eslint firestore.rules` passes with zero errors (if rules were touched).
+- Test a clean dependency resolution (no `ERESOLVE` errors), `npm run build`, and `tsc --noEmit`.
+- Confirm `dist/.nojekyll`, `dist/404.html`, and relative `./assets/...` paths exist in `dist/index.html`.
+- Remind me to keep `<username>.github.io` in **Firebase Console → Authentication → Settings → Authorized domains** and set GitHub **Settings → Pages → Source: GitHub Actions**.

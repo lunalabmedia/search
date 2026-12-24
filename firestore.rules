@@ -1,0 +1,431 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared hardened helper primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'higarretthere@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function parentUserExists(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function isSearchHistorySyncAllowed(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid)/private/info)
+        && get(/databases/$(database)/documents/users/$(uid)/private/info).data.searchHistorySync == true
+        && exists(/databases/$(database)/documents/users/$(uid)/services/search)
+        && get(/databases/$(database)/documents/users/$(uid)/services/search).data.syncData == true;
+    }
+
+    function isValidTheme(val) {
+      return val is string && val in ['light', 'dark', 'system'];
+    }
+
+    function isValidPlan(val) {
+      return val is string && val in ['free', 'plus', 'studio', 'family'];
+    }
+
+    function isValidApproval(val) {
+      return val is string && val in ['pending', 'approved', 'rejected'];
+    }
+
+    function isValidSafeSearch(val) {
+      return val is string && val in ['strict', 'moderate', 'off'];
+    }
+
+    function isValidMode(val) {
+      return val is string && val in ['web', 'ai'];
+    }
+
+    function isValidRegion(val) {
+      return val is string && val in ['global', 'us', 'ca', 'gb', 'eu', 'jp', 'au'];
+    }
+
+    function isValidThemeOverride(val) {
+      return val is string && val in ['sync', 'light', 'dark', 'system'];
+    }
+
+    // Validation blueprint: MyLuLab User profile
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['ownerId', 'accountEmail', 'theme', 'subscriptionPlan', 'approvalStatus'])
+        && data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128
+        && data.accountEmail is string && data.accountEmail.size() <= 320
+        && isValidTheme(data.theme)
+        && isValidPlan(data.subscriptionPlan)
+        && isValidApproval(data.approvalStatus)
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && (!('handle' in data) || (data.handle is string && data.handle.size() <= 64))
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 1000))
+        && (!('plusGrantedByAdmin' in data) || data.plusGrantedByAdmin is bool)
+        && (!('canSwitchToPlus' in data) || data.canSwitchToPlus is bool)
+        && (!('accessCardUsed' in data) || data.accessCardUsed is bool);
+    }
+
+    // Validation blueprint: Search Service Connection
+    function isValidServiceConnection(data, uid, expectedKey) {
+      return data.keys().hasAll(['ownerId', 'serviceKey', 'enabled', 'syncData'])
+        && data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128
+        && data.serviceKey is string && data.serviceKey == expectedKey
+        && data.enabled is bool
+        && data.syncData is bool
+        && (!('notifications' in data) || data.notifications is bool)
+        && (!('lastUsedLabel' in data) || (data.lastUsedLabel is string && data.lastUsedLabel.size() <= 120));
+    }
+
+    // Validation blueprint: Luna Lab Search Settings
+    function isValidSearchSettings(data, uid) {
+      return data.keys().hasAll(['ownerId', 'safeSearch', 'defaultMode', 'region', 'themeOverride', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId',
+          'safeSearch',
+          'defaultMode',
+          'region',
+          'themeOverride',
+          'betaCompactLayout',
+          'betaInstantPreviews',
+          'betaDeepArchive',
+          'activeFamilyMember',
+          'familyMembers',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128
+        && isValidSafeSearch(data.safeSearch)
+        && isValidMode(data.defaultMode)
+        && isValidRegion(data.region)
+        && isValidThemeOverride(data.themeOverride)
+        && (!('betaCompactLayout' in data) || data.betaCompactLayout is bool)
+        && (!('betaInstantPreviews' in data) || data.betaInstantPreviews is bool)
+        && (!('betaDeepArchive' in data) || data.betaDeepArchive is bool)
+        && (!('activeFamilyMember' in data) || (data.activeFamilyMember is string && data.activeFamilyMember.size() <= 64))
+        && (!('familyMembers' in data) || (
+          data.familyMembers is list
+          && data.familyMembers.size() <= 5
+          && (data.familyMembers.size() == 0 || data.familyMembers[0] is string)
+        ))
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: Luna Lab Search History Entry
+    function isValidSearchHistory(data, uid) {
+      return data.keys().hasAll(['ownerId', 'query', 'mode', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'query', 'mode', 'memberLabel', 'region', 'createdAt'])
+        && data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128
+        && data.query is string && data.query.size() >= 1 && data.query.size() <= 500
+        && isValidMode(data.mode)
+        && (!('memberLabel' in data) || (data.memberLabel is string && data.memberLabel.size() <= 64))
+        && (!('region' in data) || (data.region is string && data.region.size() <= 16))
+        && data.createdAt is timestamp;
+    }
+
+    // Validation blueprint: Saved/Pinned Search Answers
+    function isValidSavedAnswer(data, uid) {
+      return data.keys().hasAll(['ownerId', 'title', 'query', 'mode', 'summary', 'collection', 'createdAt'])
+        && data.keys().hasOnly([
+          'ownerId',
+          'title',
+          'query',
+          'mode',
+          'summary',
+          'collection',
+          'sourceUrl',
+          'sourceDomain',
+          'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.query is string && data.query.size() >= 1 && data.query.size() <= 500
+        && isValidMode(data.mode)
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 8000
+        && data.collection is string && data.collection.size() >= 1 && data.collection.size() <= 60
+        && (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 1000))
+        && (!('sourceDomain' in data) || (data.sourceDomain is string && data.sourceDomain.size() <= 120))
+        && data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Core MyLuLab user profile (PII-scoped to owner or admin)
+    // ---------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && (
+          isAdmin()
+          || (
+            isOwner(uid)
+            && incoming().subscriptionPlan == 'free'
+            && incoming().approvalStatus == 'pending'
+            && (!('plusGrantedByAdmin' in incoming()) || incoming().plusGrantedByAdmin == false)
+            && (!('canSwitchToPlus' in incoming()) || incoming().canSwitchToPlus == false)
+            && (!('createdAt' in incoming()) || incoming().createdAt == request.time)
+            && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time)
+          )
+        );
+
+      allow update: if isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && (
+          isAdmin()
+          || (
+            isOwner(uid)
+            && incoming().ownerId == existing().ownerId
+            && incoming().accountEmail == existing().accountEmail
+            && incoming().approvalStatus == existing().approvalStatus
+            && (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handle', 'avatarUrl', 'theme', 'updatedAt'])
+                && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time)
+              )
+              || (
+                incoming().diff(existing()).affectedKeys().hasOnly(['subscriptionPlan', 'updatedAt'])
+                && incoming().subscriptionPlan == 'plus'
+                && (existing().canSwitchToPlus == true || existing().plusGrantedByAdmin == true)
+                && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time)
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(uid) && isAdmin();
+
+      // ---------------------------------------------------------
+      // Private MyLuLab info & existing Luna Lab Music musicAuth
+      // ---------------------------------------------------------
+      match /private/info {
+        allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+        allow list: if false;
+        allow create: if isValidId(uid)
+          && parentUserExists(uid)
+          && (isOwner(uid) || isAdmin())
+          && incoming().ownerId == uid
+          && (!('searchHistorySync' in incoming()) || incoming().searchHistorySync is bool)
+          && (!('crossServiceRecs' in incoming()) || incoming().crossServiceRecs is bool);
+        allow update: if isValidId(uid)
+          && (isOwner(uid) || isAdmin())
+          && incoming().ownerId == existing().ownerId
+          && (!('searchHistorySync' in incoming()) || incoming().searchHistorySync is bool)
+          && (!('crossServiceRecs' in incoming()) || incoming().crossServiceRecs is bool);
+        allow delete: if isValidId(uid) && isAdmin();
+      }
+
+      match /private/musicAuth {
+        allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+        allow list: if false;
+        allow create, update: if isValidId(uid) && parentUserExists(uid) && (isOwner(uid) || isAdmin());
+        allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      }
+
+      // ---------------------------------------------------------
+      // Connected MyLuLab Services (Search, Music, and read-only others)
+      // ---------------------------------------------------------
+      match /services/search {
+        allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+        allow list: if false;
+        allow create: if isValidId(uid)
+          && parentUserExists(uid)
+          && isValidServiceConnection(incoming(), uid, 'search')
+          && (isOwner(uid) || isAdmin())
+          && (!('createdAt' in incoming()) || incoming().createdAt == request.time)
+          && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
+        allow update: if isValidId(uid)
+          && isValidServiceConnection(incoming(), uid, 'search')
+          && (
+            isAdmin()
+            || (
+              isOwner(uid)
+              && incoming().ownerId == existing().ownerId
+              && incoming().serviceKey == existing().serviceKey
+              && incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'syncData', 'notifications', 'lastUsedLabel', 'updatedAt'])
+              && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time)
+            )
+          );
+        allow delete: if isValidId(uid) && isAdmin();
+      }
+
+      match /services/music {
+        allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+        allow list: if false;
+        allow create: if isValidId(uid)
+          && parentUserExists(uid)
+          && isValidServiceConnection(incoming(), uid, 'music')
+          && (isOwner(uid) || isAdmin());
+        allow update: if isValidId(uid)
+          && isValidServiceConnection(incoming(), uid, 'music')
+          && (isOwner(uid) || isAdmin())
+          && incoming().ownerId == existing().ownerId;
+        allow delete: if isValidId(uid) && isAdmin();
+      }
+
+      // Read-only visibility for connected services in cross-service search (drive, mail, home, portal)
+      match /services/{serviceKey} {
+        allow get: if isValidId(uid) && isValidId(serviceKey) && (isOwner(uid) || isAdmin());
+        allow list: if (isOwner(uid) || isAdmin()) && existing().ownerId == uid;
+      }
+
+      // ---------------------------------------------------------
+      // Existing Luna Lab Music player settings, history, pinned
+      // ---------------------------------------------------------
+      match /settings/player {
+        allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+        allow list: if false;
+        allow create, update: if isValidId(uid) && parentUserExists(uid) && (isOwner(uid) || isAdmin());
+        allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      }
+
+      match /history/{entryId} {
+        allow get: if isValidId(uid) && isValidId(entryId) && (isOwner(uid) || isAdmin());
+        allow list: if (isOwner(uid) || isAdmin()) && existing().ownerId == uid;
+        allow create, update: if isValidId(uid) && isValidId(entryId) && parentUserExists(uid) && (isOwner(uid) || isAdmin()) && incoming().ownerId == uid;
+        allow delete: if isValidId(uid) && isValidId(entryId) && (isOwner(uid) || isAdmin());
+      }
+
+      match /pinned/{pinId} {
+        allow get: if isValidId(uid) && isValidId(pinId) && (isOwner(uid) || isAdmin());
+        allow list: if (isOwner(uid) || isAdmin()) && existing().ownerId == uid;
+        allow create, update: if isValidId(uid) && isValidId(pinId) && parentUserExists(uid) && (isOwner(uid) || isAdmin()) && incoming().ownerId == uid;
+        allow delete: if isValidId(uid) && isValidId(pinId) && (isOwner(uid) || isAdmin());
+      }
+
+      // ---------------------------------------------------------
+      // NEW: Luna Lab Search Settings (docId == 'search' only)
+      // ---------------------------------------------------------
+      match /settings/search {
+        allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+        allow list: if false;
+        allow create: if isValidId(uid)
+          && isOwner(uid)
+          && isValidSearchSettings(incoming(), uid)
+          && incoming().updatedAt == request.time
+          && parentUserExists(uid);
+        allow update: if isValidId(uid)
+          && isValidSearchSettings(incoming(), uid)
+          && (
+            isAdmin()
+            || (
+              isOwner(uid)
+              && incoming().ownerId == existing().ownerId
+              && incoming().updatedAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'safeSearch',
+                'defaultMode',
+                'region',
+                'themeOverride',
+                'betaCompactLayout',
+                'betaInstantPreviews',
+                'betaDeepArchive',
+                'activeFamilyMember',
+                'familyMembers',
+                'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      }
+
+      // ---------------------------------------------------------
+      // NEW: Luna Lab Search History (respects privacy & sync toggles)
+      // ---------------------------------------------------------
+      match /searchHistory/{entryId} {
+        allow get: if isValidId(uid) && isValidId(entryId) && (isOwner(uid) || isAdmin());
+        allow list: if (isOwner(uid) || isAdmin()) && existing().ownerId == uid;
+        allow create: if isValidId(uid)
+          && isValidId(entryId)
+          && isOwner(uid)
+          && isValidSearchHistory(incoming(), uid)
+          && incoming().createdAt == request.time
+          && parentUserExists(uid)
+          && isSearchHistorySyncAllowed(uid);
+        allow update: if isValidId(uid)
+          && isValidId(entryId)
+          && isValidSearchHistory(incoming(), uid)
+          && (
+            isAdmin()
+            || (
+              isOwner(uid)
+              && incoming().ownerId == existing().ownerId
+              && incoming().createdAt == existing().createdAt
+              && incoming().diff(existing()).affectedKeys().hasOnly(['query', 'mode', 'memberLabel', 'region'])
+            )
+          );
+        allow delete: if isValidId(uid) && isValidId(entryId) && (isOwner(uid) || isAdmin());
+      }
+
+      // ---------------------------------------------------------
+      // NEW: Saved / Pinned Search Answers & Collections (Plus/Studio/Family)
+      // ---------------------------------------------------------
+      match /savedAnswers/{answerId} {
+        allow get: if isValidId(uid) && isValidId(answerId) && (isOwner(uid) || isAdmin());
+        allow list: if (isOwner(uid) || isAdmin()) && existing().ownerId == uid;
+        allow create: if isValidId(uid)
+          && isValidId(answerId)
+          && isOwner(uid)
+          && isValidSavedAnswer(incoming(), uid)
+          && incoming().createdAt == request.time
+          && parentUserExists(uid);
+        allow update: if isValidId(uid)
+          && isValidId(answerId)
+          && isValidSavedAnswer(incoming(), uid)
+          && (
+            isAdmin()
+            || (
+              isOwner(uid)
+              && incoming().ownerId == existing().ownerId
+              && incoming().createdAt == existing().createdAt
+              && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'collection', 'summary'])
+            )
+          );
+        allow delete: if isValidId(uid) && isValidId(answerId) && (isOwner(uid) || isAdmin());
+      }
+    }
+
+    // ---------------------------------------------------------
+    // Legacy madebyG / GNet accounts (read-only for linked owner)
+    // ---------------------------------------------------------
+    match /legacyAccounts/{legacyId} {
+      allow get: if isValidId(legacyId) && (isAdmin() || (isSignedIn() && existing().linkedUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().linkedUid == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Admin registry (read-only for self/admin)
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list, write: if false;
+    }
+  }
+}

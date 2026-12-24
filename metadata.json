@@ -1,0 +1,6 @@
+{
+  "name": "Luna Lab Search",
+  "description": "Private, ad-free web and AI search built for your MyLuLab account.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
